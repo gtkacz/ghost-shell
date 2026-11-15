@@ -339,3 +339,32 @@ async fn urls_naming_a_host_are_skipped() {
 
     assert_eq!(names(&listed(&sandbox).await), ["kept.txt"]);
 }
+
+#[tokio::test]
+async fn localhost_file_urls_are_local_files() {
+    let sandbox = Sandbox::new();
+    let file = sandbox.file("docs/local.txt");
+    for host in ["localhost", "LOCALHOST"] {
+        sandbox.write_xbel(&[(format!("file://{host}{}", file.display()), 1)]);
+
+        let files = listed(&sandbox).await;
+
+        assert_eq!(names(&files), ["local.txt"]);
+        assert_eq!(files.files[0].path, file.to_string_lossy());
+    }
+}
+
+#[tokio::test]
+async fn localhost_prefix_does_not_make_a_remote_host_local() {
+    let sandbox = Sandbox::new();
+    let file = sandbox.file("docs/local.txt");
+    for host in [
+        "localhost.invalid",
+        "localhost:80",
+        "localhost%2F",
+        "user@localhost",
+    ] {
+        sandbox.write_xbel(&[(format!("file://{host}{}", file.display()), 1)]);
+        assert_eq!(listed(&sandbox).await, RecentFiles::default());
+    }
+}

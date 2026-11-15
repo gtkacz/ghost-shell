@@ -157,8 +157,12 @@ fn parse(text: &str) -> quick_xml::Result<Vec<(PathBuf, u64)>> {
 
 fn file_path(href: &str) -> Option<PathBuf> {
     let encoded = href.strip_prefix(FILE_URL_PREFIX)?;
+    let (host, _) = encoded.split_once('/')?;
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    let encoded = &encoded[host.len()..];
     let decoded = percent_decode_str(encoded).decode_utf8().ok()?;
-    // `file://host/path` decodes to a relative path, which would resolve against the daemon's cwd.
     let path = PathBuf::from(decoded.into_owned());
     path.is_absolute().then_some(path)
 }
