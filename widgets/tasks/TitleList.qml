@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import GhostKit
 
 // What hovering or clicking an app shows: its name in capitals, then one row per window, or NOT RUNNING.
@@ -64,7 +65,10 @@ Rectangle {
         }
 
         Repeater {
-            model: root.windows
+            model: ScriptModel {
+                values: root.windows
+                objectProp: "id"
+            }
 
             Item {
                 id: row
