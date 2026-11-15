@@ -52,6 +52,79 @@ ShellRoot {
             return tasks.appIds.join(",");
         }
 
+        function findObject(object, predicate, visited) {
+            const seen = visited || new Set();
+            if (!object || seen.has(object)) {
+                return null;
+            }
+            seen.add(object);
+            if (predicate(object)) {
+                return object;
+            }
+            const children = Array.from(object.data || []).concat(Array.from(object.children || []));
+            if (object.item) {
+                children.push(object.item);
+            }
+            if (object.contentItem) {
+                children.push(object.contentItem);
+            }
+            for (const child of children) {
+                const found = findObject(child, predicate, seen);
+                if (found) {
+                    return found;
+                }
+            }
+            return null;
+        }
+
+        property string popupPicked: ""
+
+        function checkPopup(open, newcomer) {
+            popupPicked = "";
+            open();
+            input.wait(400);
+            const list = findObject(tasks, object => object.appName !== undefined && object.picked !== undefined);
+            check(list !== null, "the real task popup did not open");
+            list.picked.connect(id => window.popupPicked = id);
+            const selected = list.windows[0].id;
+            const x = list.width / 2;
+            const y = list.padYPx + list.rowHeightPx * 1.5;
+            input.mouseMove(list, x, y);
+            input.mousePress(list, x, y);
+            const topic = Data.topic("windows").dataControl;
+            for (let frame = 0; frame < 20; frame++) {
+                if (newcomer && frame === 10) {
+                    topic.value = { windows: topic.value.windows.concat([taskWindow("5", "afk-c", false)]) };
+                }
+                topic.value = { windows: topic.value.windows.map(record => Object.assign({}, record, { caption: "Updated caption " + frame })) };
+                input.wait(20);
+            }
+            check(list !== null && findObject(tasks, object => object === list) !== null, "a new app destroyed the existing task popup");
+            input.mouseRelease(list, x, y);
+            check(popupPicked === selected, "the real popup lost its selected window: " + popupPicked);
+            input.wait(30);
+        }
+
+        function checkPopupConsumers() {
+            Data.topic("windows").dataControl.value = { windows: [
+                taskWindow("1", "afk-a", false), taskWindow("2", "afk-a", false),
+                taskWindow("3", "afk-b", false), taskWindow("4", "afk-b", false)
+            ] };
+            input.wait(30);
+            const slot = findObject(tasks, object => object.closeLists !== undefined && object.task?.appId === "class:afk-a");
+            check(slot !== null, "the grouped task cell is missing: " + taskOrder());
+            const area = findObject(slot, object => object.acceptedButtons !== undefined);
+            checkPopup(() => input.mouseMove(area, area.width / 2, area.height / 2), true);
+            checkPopup(() => input.mouseClick(area, area.width / 2, area.height / 2));
+            tasks.settings = { style: "tabs" };
+            tasks.parent.width = 200;
+            input.wait(30);
+            const more = textItems(tasks).find(item => String(item.text).startsWith("+"));
+            check(more !== undefined, "the tabs overflow control is missing");
+            checkPopup(() => input.mouseClick(more, more.width / 2, more.height / 2));
+            console.info("tasks: PASS popup consumers");
+        }
+
         function checkTaskOrder() {
             const topic = Data.topic("windows").dataControl;
             topic.value = { windows: [taskWindow("1", "afk-a", false), taskWindow("2", "afk-b", false)] };
@@ -79,6 +152,9 @@ ShellRoot {
                 check(tasks.byApp["afk-match"] !== undefined, "a desktop-entry update did not rematch the unchanged windows: " + taskOrder() + " map=" + tasks.startupClasses.get("afk-a"));
             } finally {
                 desktopFile.setText(original);
+                for (let attempt = 0; attempt < 40 && !tasks.byApp["class:afk-a"]; attempt++) {
+                    input.wait(50);
+                }
             }
             console.info("tasks: PASS stable app order");
         }
@@ -134,6 +210,7 @@ ShellRoot {
             onTriggered: {
                 try {
                     window.checkTaskOrder();
+                    window.checkPopupConsumers();
                     window.clickDuringUpdates(0, "a");
                     window.clickDuringUpdates(1, "b");
                     titles.windows = [ { id: "c", caption: "<b>New window</b>", active: false } ];

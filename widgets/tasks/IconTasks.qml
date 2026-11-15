@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import GhostKit
 
 // The icon style: one cell per app, with a mark under the icon for each window.
@@ -55,7 +56,9 @@ Item {
         spacing: Theme.d(root.inDock ? root.dockGapPx : root.gapPx)
 
         Repeater {
-            model: root.host.appIds
+            model: ScriptModel {
+                values: root.host.appIds
+            }
 
             Row {
                 id: slot

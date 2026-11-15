@@ -44,7 +44,7 @@ env -i HOME="$root" PATH="$PATH" WAYLAND_DISPLAY="$compositor/run/ghost-sbx-$nam
     cat "$root/log"
     exit 1
 }
-for marker in 'animated title click' 'stable app order'; do
+for marker in 'animated title click' 'stable app order' 'popup consumers'; do
     grep -F "tasks: PASS $marker" "$root/log" || { cat "$root/log"; exit 1; }
 done
 if grep -E 'ReferenceError|TypeError|Binding loop|Cannot assign|tasks: FAIL' "$root/log"; then
