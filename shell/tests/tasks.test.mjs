@@ -153,3 +153,38 @@ test('duplicate pins keep first occurrences and do not shift task shortcut indic
   assert.deepEqual(tasks.map((task) => task.appId), ['a', 'b', 'c']);
   assert.equal(pinnedTask(tasks, 2).appId, 'c');
 });
+
+test('unpinned apps keep their positions when focus changes the window MRU order', () => {
+  const previous = buildTasks({ pinned: ['p'], windows: [win('1', 'a'), win('2', 'b')], findEntry: byAppId });
+  const tasks = buildTasks({ pinned: ['p'], windows: [win('2', 'b', { active: true }), win('1', 'a')], findEntry: byAppId, previous });
+  assert.deepEqual(tasks.map(task => task.appId), ['p', 'a', 'b']);
+  assert.equal(tasks[2].focused, true);
+});
+
+test('new unpinned apps join after the surviving apps', () => {
+  const previous = buildTasks({ pinned: [], windows: [win('1', 'a'), win('2', 'b')], findEntry: byAppId });
+  const tasks = buildTasks({ pinned: [], windows: [win('3', 'c'), win('2', 'b'), win('1', 'a')], findEntry: byAppId, previous });
+  assert.deepEqual(tasks.map(task => task.appId), ['a', 'b', 'c']);
+});
+
+test('closed apps leave the task order and a reopened app joins at the end', () => {
+  const previous = buildTasks({ pinned: [], windows: [win('1', 'a'), win('2', 'b'), win('3', 'c')], findEntry: byAppId });
+  const closed = buildTasks({ pinned: [], windows: [win('3', 'c'), win('1', 'a')], findEntry: byAppId, previous });
+  assert.deepEqual(closed.map(task => task.appId), ['a', 'c']);
+  const reopened = buildTasks({ pinned: [], windows: [win('4', 'b'), win('3', 'c'), win('1', 'a')], findEntry: byAppId, previous: closed });
+  assert.deepEqual(reopened.map(task => task.appId), ['a', 'c', 'b']);
+});
+
+test('pin changes follow config order while unpinned survivors keep their positions', () => {
+  const previous = buildTasks({ pinned: ['p', 'q'], windows: [win('1', 'a'), win('2', 'b'), win('3', 'p')], findEntry: byAppId });
+  const tasks = buildTasks({ pinned: ['b', 'q'], windows: [win('2', 'b'), win('3', 'p'), win('1', 'a')], findEntry: byAppId, previous });
+  assert.deepEqual(tasks.map(task => [task.appId, task.pinned]), [['b', true], ['q', true], ['a', false], ['p', false]]);
+});
+
+test('stable app positions do not change the MRU order inside an app', () => {
+  const previous = buildTasks({ pinned: [], windows: [win('1', 'a'), win('2', 'b'), win('3', 'a')], findEntry: byAppId });
+  const tasks = buildTasks({ pinned: [], windows: [win('2', 'b'), win('3', 'a', { active: true }), win('1', 'a')], findEntry: byAppId, previous });
+  assert.deepEqual(tasks.map(task => task.appId), ['a', 'b']);
+  assert.deepEqual(tasks[0].windows.map(window => window.id), ['3', '1']);
+  assert.equal(tasks[0].focused, true);
+});

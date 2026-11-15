@@ -33,9 +33,9 @@ export function matchOrder(window, { hasId, byStartupClass, heuristic, pinned = 
   return heuristic(window.resource_class) ?? null;
 }
 
-// Pinned apps in config order, then running unpinned apps in the order their first window appears; the windows
-// arrive most recently used first and keep that order within an app.
-export function buildTasks({ pinned, windows, findEntry }) {
+// Pinned apps in config order, then surviving unpinned apps in their previous order, then newcomers.
+// Windows keep the feed's most-recently-used order within each app.
+export function buildTasks({ pinned, windows, findEntry, previous = [] }) {
   const tasks = [];
   const byApp = new Map();
   const taskOf = (appId, isPinned) => {
@@ -54,7 +54,16 @@ export function buildTasks({ pinned, windows, findEntry }) {
     task.windows.push(window);
     task.focused = task.focused || window.active;
   }
-  return tasks;
+  const surviving = previous
+    .filter((task) => !task.pinned)
+    .map((task) => byApp.get(task.appId))
+    .filter((task) => task && !task.pinned);
+  const held = new Set(surviving.map((task) => task.appId));
+  return [
+    ...tasks.filter((task) => task.pinned),
+    ...surviving,
+    ...tasks.filter((task) => !task.pinned && !held.has(task.appId)),
+  ];
 }
 
 export function clickAction(task) {

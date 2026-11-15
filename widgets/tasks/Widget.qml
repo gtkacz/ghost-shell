@@ -42,7 +42,17 @@ Item {
             heuristic: windowClass => DesktopEntries.heuristicLookup(windowClass)?.id ?? null
         })
 
-    readonly property var tasks: Tasks.build(pinned, windows, window => Tasks.matchOrder(window, lookups))
+    property var tasks: []
+
+    function rebuildTasks() {
+        tasks = Tasks.build(pinned, windows, window => Tasks.matchOrder(window, lookups), tasks);
+    }
+
+    onWindowsChanged: Qt.callLater(rebuildTasks)
+    onPinnedChanged: Qt.callLater(rebuildTasks)
+    onLookupsChanged: Qt.callLater(rebuildTasks)
+    onStartupClassesChanged: Qt.callLater(rebuildTasks)
+
     readonly property var byApp: {
         const byId = ({});
         for (const task of tasks) {
@@ -61,7 +71,7 @@ Item {
     implicitWidth: view.item ? view.item.implicitWidth : 0
 
     onAppKeyChanged: appIds = tasks.map(task => task.appId)
-    Component.onCompleted: appIds = tasks.map(task => task.appId)
+    Component.onCompleted: rebuildTasks()
 
     // The first value is the state as it was, not a press.
     property var handledSeq: null

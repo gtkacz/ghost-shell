@@ -5,11 +5,12 @@ import "lib/tasks.mjs" as TasksLib
 
 // Re-exports the task rules so the tasks widget reaches them through the GhostKit import instead of by file path.
 Singleton {
-    function build(pinned, windows, findEntry) {
+    function build(pinned, windows, findEntry, previous) {
         return TasksLib.buildTasks({
             pinned: pinned,
             windows: windows,
-            findEntry: findEntry
+            findEntry: findEntry,
+            previous: previous
         });
     }
 

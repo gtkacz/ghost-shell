@@ -1,6 +1,8 @@
 import QtQuick
 import QtTest
 import Quickshell
+import Quickshell.Io
+import GhostKit
 import "tasks" as TasksWidget
 
 ShellRoot {
@@ -28,6 +30,65 @@ ShellRoot {
             ]
             property string pickedId: ""
             onPicked: id => pickedId = id
+        }
+
+        Item {
+            y: 200
+            width: 500
+            height: 32
+
+            TasksWidget.Widget {
+                id: tasks
+
+                settings: ({ style: "icons" })
+            }
+        }
+
+        function taskWindow(id, app, active) {
+            return { id: id, app_id: app, resource_class: app, caption: id, active: active, minimized: false };
+        }
+
+        function taskOrder() {
+            return tasks.appIds.join(",");
+        }
+
+        function checkTaskOrder() {
+            const topic = Data.topic("windows").dataControl;
+            topic.value = { windows: [taskWindow("1", "afk-a", false), taskWindow("2", "afk-b", false)] };
+            input.wait(30);
+            check(taskOrder() === "class:afk-a,class:afk-b", "initial task order: " + taskOrder());
+            topic.value = { windows: [taskWindow("2", "afk-b", true), taskWindow("1", "afk-a", false)] };
+            input.wait(30);
+            check(taskOrder() === "class:afk-a,class:afk-b", "focusing an app moved it: " + taskOrder());
+            check(tasks.byApp["class:afk-b"].focused, "the focused mark stopped updating");
+            topic.value = { windows: [taskWindow("3", "afk-c", true), taskWindow("2", "afk-b", false), taskWindow("1", "afk-a", false)] };
+            input.wait(30);
+            check(taskOrder() === "class:afk-a,class:afk-b,class:afk-c", "a new app moved the survivors: " + taskOrder());
+            topic.value = { windows: [taskWindow("3", "afk-c", true), taskWindow("1", "afk-a", false)] };
+            input.wait(30);
+            check(taskOrder() === "class:afk-a,class:afk-c", "closing an app moved the survivors: " + taskOrder());
+            const entry = DesktopEntries.byId("afk-match");
+            check(entry !== null, "no desktop entry available for the matching regression");
+            const original = desktopFile.text();
+            try {
+                desktopFile.setText(original.replace("afk-original", "afk-a"));
+                for (let attempt = 0; attempt < 40 && !tasks.byApp["afk-match"]; attempt++) {
+                    input.wait(50);
+                }
+                check(DesktopEntries.byId("afk-match").startupClass === "afk-a", "desktop-entry watcher did not read the fixture update");
+                check(tasks.byApp["afk-match"] !== undefined, "a desktop-entry update did not rematch the unchanged windows: " + taskOrder() + " map=" + tasks.startupClasses.get("afk-a"));
+            } finally {
+                desktopFile.setText(original);
+            }
+            console.info("tasks: PASS stable app order");
+        }
+
+        FileView {
+            id: desktopFile
+
+            path: Quickshell.env("XDG_DATA_HOME") + "/applications/afk-match.desktop"
+            blockLoading: true
+            blockWrites: true
         }
 
         TestCase {
@@ -72,6 +133,7 @@ ShellRoot {
             running: true
             onTriggered: {
                 try {
+                    window.checkTaskOrder();
                     window.clickDuringUpdates(0, "a");
                     window.clickDuringUpdates(1, "b");
                     titles.windows = [ { id: "c", caption: "<b>New window</b>", active: false } ];
