@@ -122,6 +122,39 @@ ShellRoot {
             const more = textItems(tasks).find(item => String(item.text).startsWith("+"));
             check(more !== undefined, "the tabs overflow control is missing");
             checkPopup(() => input.mouseClick(more, more.width / 2, more.height / 2));
+            const tab = findObject(tasks, object => object.modelData?.id === "1" && object.task !== undefined);
+            check(tab !== null, "the first task tab is missing");
+            const tabArea = findObject(tab, object => object.acceptedButtons !== undefined);
+            input.mousePress(tabArea, tabArea.width / 2, tabArea.height / 2);
+            const topic = Data.topic("windows").dataControl;
+            topic.value = { windows: topic.value.windows.map(record => Object.assign({}, record, { caption: "Caption during tab press" })) };
+            input.wait(30);
+            check(findObject(tasks, object => object === tab) !== null, "a caption update destroyed a pressed task tab");
+            check(tabArea.pressed, "a caption update cancelled the task tab press");
+            input.mouseRelease(tabArea, tabArea.width / 2, tabArea.height / 2);
+            tasks.settings = { style: "icons" };
+            tasks.parent.width = 500;
+            topic.value = { windows: [taskWindow("known", "afk-match", false)] };
+            input.wait(30);
+            const knownSlot = findObject(tasks, object => object.closeLists !== undefined && object.task?.appId === "afk-match");
+            check(knownSlot !== null, "the known app cell is missing");
+            const knownArea = findObject(knownSlot, object => object.acceptedButtons !== undefined);
+            input.mouseClick(knownArea, knownArea.width / 2, knownArea.height / 2, Qt.RightButton);
+            input.wait(100);
+            const menu = findObject(tasks, object => object.menuFont !== undefined && object.items !== undefined);
+            check(menu !== null, "the app context menu did not open");
+            popupPicked = "";
+            menu.picked.connect(item => window.popupPicked = item.kind);
+            const closeIndex = menu.items.findIndex(item => item.kind === "close");
+            const menuX = menu.width / 2;
+            const menuY = menu.padYPx + menu.rowHeightPx * (closeIndex + 0.5);
+            input.mousePress(menu, menuX, menuY);
+            for (let frame = 0; frame < 20; frame++) {
+                topic.value = { windows: [Object.assign({}, topic.value.windows[0], { caption: "Menu caption " + frame })] };
+                input.wait(20);
+            }
+            input.mouseRelease(menu, menuX, menuY);
+            check(popupPicked === "close", "animated captions cancelled the context menu action");
             console.info("tasks: PASS popup consumers");
         }
 

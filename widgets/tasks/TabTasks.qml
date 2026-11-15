@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import QtQuick.Shapes
 import GhostKit
 
@@ -49,7 +50,10 @@ Item {
         height: parent.height
 
         Repeater {
-            model: root.split.shown
+            model: ScriptModel {
+                values: root.split.shown
+                objectProp: "id"
+            }
 
             Item {
                 id: tab
