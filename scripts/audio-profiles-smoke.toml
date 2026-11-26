@@ -1,5 +1,6 @@
 # Loads the EQ chip in the bar, off by default, and the EQ panel in a tabs node. Run with `ghostd --fake`, whose
-# audio.profiles feed has four profiles. Every key not set here keeps its default. `make smoke-audio-profiles` runs the smoke test against it.
+# audio.profiles feed has four profiles. Every key not set here keeps its default.
+# `make smoke-audio-profiles` runs the smoke test against it.
 [bar.audio_profiles]
 enabled = true
 

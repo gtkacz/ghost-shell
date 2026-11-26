@@ -177,6 +177,26 @@ fn metadata_overrides_the_node_property_and_absence_means_enabled() {
 }
 
 #[test]
+fn unparseable_metadata_falls_back_to_the_node_property_which_reads_like_parse_bool() {
+    let mut graph = graph(
+        vec![
+            sink(1, SINK_A, None),
+            filter(10, 10, "a", None, Some(&target(SINK_A)), Some("true")),
+            filter(11, 11, "b", None, Some(&target(SINK_A)), Some("1")),
+            filter(12, 12, "c", None, Some(&target(SINK_A)), Some("yes")),
+        ],
+        Some(SINK_A),
+    );
+    graph.disabled.insert(10, "garbage".to_owned());
+    let enabled: Vec<_> = profiles(&graph)
+        .profiles
+        .iter()
+        .map(|p| p.enabled)
+        .collect();
+    assert_eq!(enabled, [false, false, true]);
+}
+
+#[test]
 fn metadata_for_an_id_with_no_node_is_ignored() {
     let mut graph = graph(
         vec![
@@ -205,6 +225,7 @@ fn the_label_is_the_last_parenthesised_text_else_the_description_else_the_smart_
     assert_eq!(described(Some("Plain EQ")), "Plain EQ");
     assert_eq!(described(None), "smart");
     assert_eq!(described(Some("A (x) (Y)")), "Y");
+    assert_eq!(described(Some("Plain EQ ()")), "Plain EQ ()");
 }
 
 #[test]
@@ -502,6 +523,18 @@ async fn a_refused_call_sends_nothing() {
     // The valid call comes last, so it being the first write shows the refused ones sent none.
     let writes = timeout(WAIT, link.writes.recv()).await.unwrap().unwrap();
     assert_eq!(writes, [(1, true), (3, true), (2, false)]);
+    sleep(Duration::from_secs(1)).await;
+    assert!(link.writes.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_without_a_name_sends_nothing() {
+    let (connection, mut link) = link(simple(&[(1, "a"), (2, "b")]));
+    let mut running = Running::start(true, vec![connection]);
+    running.next_published().await;
+
+    running.call(json!({}));
+
     sleep(Duration::from_secs(1)).await;
     assert!(link.writes.try_recv().is_err());
 }

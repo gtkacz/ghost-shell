@@ -1,7 +1,8 @@
 import QtQuick
 import GhostKit
 
-// The smart-filter EQ profiles of the default sink: the chip in the bar or, with style "panel", a dashboard panel such as a tab.
+// The smart-filter EQ profiles of the default sink: the chip in the bar or, with style "panel", a dashboard panel
+// such as a tab.
 Panel {
     id: root
 

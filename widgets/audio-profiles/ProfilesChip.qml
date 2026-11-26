@@ -23,6 +23,13 @@ Item {
     implicitWidth: shown ? chip.width : 0
     visible: shown
 
+    // Otherwise the popup would reopen by itself when the curves return.
+    onShownChanged: {
+        if (!shown) {
+            popupOpen = false;
+        }
+    }
+
     // Always drawn, transparent at rest, so the chip's width does not jump when profiles stack.
     Rectangle {
         id: chip

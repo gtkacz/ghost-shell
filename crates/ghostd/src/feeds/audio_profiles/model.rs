@@ -126,13 +126,18 @@ fn filters_of<'a>(graph: &'a Graph, sink: &Node) -> Vec<Filter<'a>> {
     filters
 }
 
+/// As WirePlumber's filter-utils: metadata counts only as a JSON boolean, else the node property
+/// read like `cutils.parseBool` ("true" in any case, or "1").
 fn is_enabled(graph: &Graph, node: &Node) -> bool {
-    let disabled = graph
+    let from_metadata = graph
         .disabled
         .get(&node.id)
-        .map(String::as_str)
-        .or_else(|| node.prop(SMART_DISABLED));
-    disabled != Some(TRUE)
+        .and_then(|value| value.trim().parse::<bool>().ok());
+    let disabled = from_metadata.unwrap_or_else(|| {
+        node.prop(SMART_DISABLED)
+            .is_some_and(|value| value.eq_ignore_ascii_case(TRUE) || value == "1")
+    });
+    !disabled
 }
 
 /// The last parenthesised text of the description, else the description, else the smart name.
@@ -143,7 +148,9 @@ fn label_of(filter: &Filter) -> String {
     description
         .strip_suffix(')')
         .and_then(|head| head.rsplit_once('('))
-        .map_or(description, |(_, inner)| inner)
+        .map(|(_, inner)| inner)
+        .filter(|inner| !inner.trim().is_empty())
+        .unwrap_or(description)
         .to_owned()
 }
 

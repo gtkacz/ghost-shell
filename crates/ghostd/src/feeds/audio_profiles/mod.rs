@@ -41,7 +41,8 @@ enum Stop {
 
 #[derive(Deserialize)]
 struct SetArgs {
-    /// `None` switches every profile off.
+    /// `None` switches every profile off; the key itself must be present.
+    #[serde(deserialize_with = "Option::deserialize")]
     name: Option<String>,
 }
 

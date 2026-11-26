@@ -47,3 +47,11 @@ test('rows end with OFF, active when nothing is on', () => {
   const off = rows(topic(p('a', 'Music', false)));
   assert.equal(off[off.length - 1].active, true);
 });
+
+test('rows with two profiles on mark both active and not OFF', () => {
+  const both = rows(topic(p('a', 'Music', true), p('b', 'FPS', true)));
+  assert.deepEqual(
+    both.map((row) => row.active),
+    [true, true, false],
+  );
+});
