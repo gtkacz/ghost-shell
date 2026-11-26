@@ -150,6 +150,32 @@ The same detail can be a dashboard panel. Add `{ widget = "agents", title = "AI"
 
 `scripts/install-agents.sh` needs `scripts/install.sh` to have run first. It backs up `~/.claude/settings.json` and `~/.codex/hooks.json` to `<file>.ghost-shell.bak.<timestamp>`, checks each copy with `cmp`, and stops without changing anything if that fails. Then it points Claude's `statusLine` at `ghostd claude-statusline-tap`, which runs your previous status-line command (saved in `~/.config/ghost-shell/claude-statusline-inner`) after saving Claude's JSON, and adds a `ghostd codex-hook` entry for each of eight Codex events. It prints each backup with its `restore: cp` line, and is idempotent. `--dry-run` lists what it would write, and `--uninstall` reverses both edits, with the same backups. Anything that rewrites `statusLine` (a claude-hud update, unsnooze setup) removes the tap, and the chip reads `CC --` until you rerun the installer. A Codex session already running stays invisible until its next prompt or tool call. Usage is read from `~/.claude` only, while sessions come from every `claude_config_dirs` entry. Run its tests with `uv run --no-project --with pytest python -I -m pytest scripts/test_agents_hooks.py`.
 
+### EQ profiles (optional)
+
+The `audio-profiles` chip shows `EQ <curve>` for the EQ curve now active on the default output, with a popup to pick another or OFF. It is off by default. Turn it on in `~/.config/ghost-shell/config.toml`:
+
+```toml
+[bar.audio_profiles]
+enabled = true
+```
+
+The same list can be a dashboard panel. Add `{ widget = "audio-profiles", title = "EQ", settings = { style = "panel" } }` to a view's `tabs`, with or without the chip.
+
+A profile is a WirePlumber smart filter whose `filter.smart.target` matches the default output. Its name is the text in brackets at the end of its `node.description`, so `BlackShark V3 Pro EQ (FPS)` is `FPS`. Choosing one enables it and disables the others through the `filters` metadata, the same switch `pw-metadata -n filters` makes. The curve after a restart is whatever the PipeWire config enables.
+
+Profiles must target a stable sink name. A headset whose output name changes with its connection (wired against a 2.4 GHz dongle) needs a WirePlumber rule that gives it one name, or its filters stop matching and the list is empty. For example, in `~/.config/wireplumber/wireplumber.conf.d/`:
+
+```
+monitor.alsa.rules = [
+  {
+    matches = [ { node.name = "~alsa_output\\.usb-<vendor>_<headset>_.*\\.analog-stereo" } ]
+    actions = { update-props = { node.name = "alsa_output.<headset>" } }
+  }
+]
+```
+
+and point each filter's `filter.smart.target` at `alsa_output.<headset>`.
+
 ### CPU package power (optional)
 
 The processor panel shows `PKG` (the CPU package's power draw) only when `ghostd` can read the RAPL energy counter, `/sys/class/powercap/intel-rapl:0/energy_uj`. The kernel makes it root-only, so the row stays hidden until you install the udev rule, which `scripts/install.sh` never does:
@@ -1298,6 +1324,17 @@ The arms overlap and do not order as cost would, so the item's cost is below wha
 | After: chip, tap and hooks in, 10 sessions across three config dirs (2026-11-03 00:10) | 0.08 | 44,176 |
 
 The feeds' CPU cost is below what this resolves. RSS is 1,676 KiB higher, from a single pair of readings of processes of different ages, so it is an indication and not a figure. `echo '{}' | ghostd codex-hook` took 1 ms in each of 5 runs, timed to the millisecond, with an empty payload and not a real event's. The chip's cost in the shell was not measured. A reading from 2026-10-24 (0.07 %, 38,420 KiB) predates the daemon's later feeds, so it is no baseline for this.
+
+### The EQ profiles feed
+
+`ghostd` only (`scripts/measure-cpu.sh`), the installed release build on the live desktop, one reading of 60 s per arm, four EQ profiles on the default output, load average 1.2 to 3.0. The daemons had been up for about 1 and 15 minutes.
+
+| Arm | `cpu_pct` | `rss_kib` |
+|---|---|---|
+| Chip off: the daemon without the feed's consumer (2026-11-26 15:55) | 0.07 | 49,752 |
+| Chip on, four profiles (2026-11-26 16:08) | 0.07 | 53,992 |
+
+The feed's CPU cost is below what this resolves. RSS is 4,240 KiB higher from one pair of readings of processes of different ages, so it is an indication and not a figure. The shell's cost for the chip was not measured.
 
 ### Plan 3c: the switcher
 
