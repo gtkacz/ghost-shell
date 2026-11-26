@@ -1,0 +1,12 @@
+id = "audio-profiles"
+name = "EQ profiles"
+version = "0.1.0"
+api = 1
+kinds = ["bar", "panel"]
+requires = ["audio.profiles"]
+animates = false
+
+[settings.style]
+type = "enum"
+values = ["chip", "panel"]
+default = "chip"

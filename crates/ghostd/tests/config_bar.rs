@@ -6,7 +6,7 @@ use ghostd::config::load_str_with_user;
 use ghostd::widgets::{discover, resolve};
 use serde_json::json;
 
-const BAR_WIDGETS: [&str; 10] = [
+const BAR_WIDGETS: [&str; 11] = [
     "brand",
     "media",
     "tasks",
@@ -17,6 +17,7 @@ const BAR_WIDGETS: [&str; 10] = [
     "bar-clock",
     "launcher-tile",
     "agents",
+    "audio-profiles",
 ];
 
 fn install(dir: &Path, id: &str, kind: &str) {
@@ -301,6 +302,7 @@ fn enabling_the_eq_chip_places_it_after_the_agents_chip() {
             "bar-clock"
         ]
     );
+    assert!(right.iter().all(|slot| slot.error.is_none()));
 }
 
 #[test]
