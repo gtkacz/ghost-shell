@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use ghost_proto::{AudioProfile, AudioProfiles, AudioSink};
-use serde_json::Value;
 
 const MEDIA_CLASS: &str = "media.class";
 const SINK_CLASS: &str = "Audio/Sink";
@@ -58,16 +57,49 @@ fn default_sink(graph: &Graph) -> Option<&Node> {
     })
 }
 
+/// Parses a flat SPA-JSON object, which is what PipeWire stores: keys bare or quoted, `=` or `:`
+/// between key and value, commas optional, values quoted or bare. Nested values are rejected.
+fn parse_spa_object(text: &str) -> Option<Vec<(String, String)>> {
+    let mut rest = text.trim_start().strip_prefix('{')?;
+    let mut entries = Vec::new();
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+        if let Some(after) = rest.strip_prefix('}') {
+            return after.trim().is_empty().then_some(entries);
+        }
+        let (key, after) = spa_token(rest)?;
+        rest = after.trim_start();
+        rest = rest.strip_prefix(['=', ':'])?.trim_start();
+        let (value, after) = spa_token(rest)?;
+        entries.push((key, value));
+        rest = after;
+    }
+}
+
+fn spa_token(text: &str) -> Option<(String, &str)> {
+    if let Some(quoted) = text.strip_prefix('"') {
+        let mut token = String::new();
+        let mut chars = quoted.char_indices();
+        while let Some((index, c)) = chars.next() {
+            match c {
+                '"' => return Some((token, &quoted[index + 1..])),
+                '\\' => token.push(chars.next()?.1),
+                _ => token.push(c),
+            }
+        }
+        return None;
+    }
+    let end = text
+        .find(|c: char| c.is_whitespace() || matches!(c, ',' | '=' | ':' | '{' | '}' | '[' | ']'))
+        .unwrap_or(text.len());
+    (end > 0).then(|| (text[..end].to_owned(), &text[end..]))
+}
+
 fn targets(target: &str, sink: &Node) -> bool {
-    let Ok(Value::Object(wanted)) = serde_json::from_str(target) else {
-        return false;
-    };
-    wanted.iter().all(|(key, value)| {
-        let shown = match value {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        };
-        sink.prop(key) == Some(shown.as_str())
+    parse_spa_object(target).is_some_and(|wanted| {
+        wanted
+            .iter()
+            .all(|(key, value)| sink.prop(key) == Some(value.as_str()))
     })
 }
 
@@ -115,6 +147,22 @@ fn label_of(filter: &Filter) -> String {
         .to_owned()
 }
 
+/// One filter per smart name, the highest serial, since that is the node a switch writes to.
+fn newest_per_name(filters: Vec<Filter>) -> Vec<Filter> {
+    let mut newest: Vec<Filter> = Vec::new();
+    for filter in filters {
+        match newest.last_mut() {
+            Some(last) if last.name == filter.name => {
+                if filter.node.serial > last.node.serial {
+                    *last = filter;
+                }
+            }
+            _ => newest.push(filter),
+        }
+    }
+    newest
+}
+
 pub fn profiles(graph: &Graph) -> AudioProfiles {
     let Some(sink) = default_sink(graph) else {
         return AudioProfiles::default();
@@ -128,7 +176,7 @@ pub fn profiles(graph: &Graph) -> AudioProfiles {
             name: sink.prop(NODE_NAME).unwrap_or_default().to_owned(),
             description: description.to_owned(),
         }),
-        profiles: filters_of(graph, sink)
+        profiles: newest_per_name(filters_of(graph, sink))
             .iter()
             .map(|filter| AudioProfile {
                 name: filter.name.to_owned(),

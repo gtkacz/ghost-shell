@@ -204,7 +204,7 @@ fn a_numeric_target_value_matches_as_a_string() {
     let graph = graph(
         vec![
             speakers,
-            filter(5, 5, "a", None, Some(r#"{ "object.serial": 79 }"#), None),
+            filter(5, 5, "a", None, Some("{ object.serial = 79 }"), None),
         ],
         Some(SINK_A),
     );
@@ -257,7 +257,7 @@ fn a_duplicated_name_switches_only_the_node_with_the_highest_serial() {
         vec![
             sink(1, SINK_A, None),
             filter(50, 50, "a-eq", None, Some(&target(SINK_A)), None),
-            filter(153, 153, "a-eq", None, Some(&target(SINK_A)), None),
+            filter(153, 733, "a-eq", None, Some(&target(SINK_A)), None),
             filter(102, 102, "b-eq", None, Some(&target(SINK_A)), None),
         ],
         Some(SINK_A),
@@ -266,4 +266,77 @@ fn a_duplicated_name_switches_only_the_node_with_the_highest_serial() {
         switch_writes(&graph, Some("a-eq")),
         Ok(vec![(50, true), (102, true), (153, false)])
     );
+}
+
+#[test]
+fn a_duplicated_name_is_listed_once_from_the_node_with_the_highest_serial() {
+    let graph = graph(
+        vec![
+            sink(1, SINK_A, None),
+            filter(
+                153,
+                50,
+                "a-eq",
+                Some("EQ (Old)"),
+                Some(&target(SINK_A)),
+                None,
+            ),
+            filter(
+                40,
+                733,
+                "a-eq",
+                Some("EQ (New)"),
+                Some(&target(SINK_A)),
+                Some("true"),
+            ),
+        ],
+        Some(SINK_A),
+    );
+    let listed = profiles(&graph).profiles;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(
+        (listed[0].label.as_str(), listed[0].enabled),
+        ("New", false)
+    );
+}
+
+#[test]
+fn the_live_spa_json_target_spread_over_lines_matches() {
+    let live = format!("{{\n node.name = \"{SINK_A}\"\n }}");
+    let graph = graph(
+        vec![
+            sink(1, SINK_A, None),
+            filter(5, 5, "a", None, Some(&live), None),
+            filter(
+                6,
+                6,
+                "b",
+                None,
+                Some(&format!(r#"{{"node.name": "{SINK_A}"}}"#)),
+                None,
+            ),
+        ],
+        Some(SINK_A),
+    );
+    assert_eq!(profiles(&graph).profiles.len(), 2);
+}
+
+#[test]
+fn an_unparseable_target_matches_nothing() {
+    for broken in [
+        "",
+        "node.name = x",
+        "{ node.name = ",
+        "{ node.name }",
+        "{ a = { b = c } }",
+    ] {
+        let graph = graph(
+            vec![
+                sink(1, SINK_A, None),
+                filter(5, 5, "a", None, Some(broken), None),
+            ],
+            Some(SINK_A),
+        );
+        assert!(profiles(&graph).profiles.is_empty(), "{broken:?}");
+    }
 }
