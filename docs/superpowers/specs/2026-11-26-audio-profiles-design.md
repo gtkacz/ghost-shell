@@ -97,8 +97,9 @@ Published on change, retained, demand-driven like other topics (no PipeWire conn
 - `sink` is the current default audio sink (`default` metadata, key `default.audio.sink`), or `null` with no sink. Its
   `description` is the sink node's `node.nick` (here "BlackShark V3 Pro PS USB"), else its `node.description`; the panel
   and the popup title use it upper-cased (designer's call, 2026-11-26).
-- `profiles` lists the smart filters targeting it, one entry per capture node, in the order of their `filter.smart.name`.
-  Empty when the sink has none.
+- `profiles` lists the smart filters targeting it, one entry per `filter.smart.name`, taken from the node with the
+  highest `object.serial` (the node the call switches), in the order of their `filter.smart.name`. Empty when the sink
+  has none. `filter.smart.target` is SPA-JSON as PipeWire stores it (`{ node.name = "…" }`), not strict JSON.
 - `label` is the text inside the last pair of parentheses in `node.description`, else the whole `node.description`, else
   `filter.smart.name`.
 - A filter **matches** the sink when every key of its `filter.smart.target` object equals the sink node's property of that
