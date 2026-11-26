@@ -127,8 +127,13 @@ async fn serve(
     let mut ended = pin!(ended);
     let mut published: Option<AudioProfiles> = None;
     loop {
-        let snapshot = profiles(&connection.graph.borrow_and_update());
-        if published.as_ref() != Some(&snapshot) {
+        let snapshot = {
+            let graph = connection.graph.borrow_and_update();
+            // PipeWire always has nodes, so a graph without any is the thread's placeholder
+            // from before its first sync, not something to show.
+            (!graph.nodes.is_empty()).then(|| profiles(&graph))
+        };
+        if let Some(snapshot) = snapshot.filter(|snapshot| published.as_ref() != Some(snapshot)) {
             publisher.publish(topics::AUDIO_PROFILES, &snapshot);
             published = Some(snapshot);
         }

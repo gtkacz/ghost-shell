@@ -1,7 +1,7 @@
 //! The PipeWire thread: a main loop of its own that keeps the nodes and the `filters` and
 //! `default` metadata in a [`Graph`], and applies the writes the feed sends.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::io;
@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use pipewire as pw;
 use pw::metadata::{Metadata, MetadataListener};
+use pw::node::{NodeChangeMask, NodeListener};
 use pw::types::ObjectType;
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
@@ -29,6 +30,10 @@ const SMART_DISABLED: &str = "filter.smart.disabled";
 const DEFAULT_SINK: &str = "default.audio.sink";
 /// The id of the core object, whose errors mean the connection itself has failed.
 const CORE_ID: u32 = 0;
+/// A metadata property event for this subject, with no key, clears the property of every subject.
+const ID_ANY: u32 = u32::MAX;
+/// Syncs before the graph is published: one after the registry dump, one after its bindings.
+const INITIAL_ROUND_TRIPS: u32 = 2;
 /// How long stopping waits for the thread. A PipeWire call stuck past it must not hang the
 /// daemon, so such a thread is left to end on its own.
 const STOP_GRACE: Duration = Duration::from_secs(1);
@@ -128,10 +133,16 @@ struct State {
     disabled: BTreeMap<u32, String>,
     default_sink: Option<String>,
     graph: watch::Sender<Graph>,
+    /// Whether the initial registry dump and the bindings made from it have all been delivered;
+    /// until then the graph is only partly known, so it is not published.
+    synced: bool,
 }
 
 impl State {
     fn publish(&self) {
+        if !self.synced {
+            return;
+        }
         let next = Graph {
             nodes: self.nodes.values().cloned().collect(),
             disabled: self.disabled.clone(),
@@ -153,9 +164,10 @@ enum Table {
     Default,
 }
 
-/// The metadata bound so far; the proxies must outlive their listeners' registration.
+/// The nodes and metadata bound so far; the proxies must outlive their listeners' registration.
 #[derive(Default)]
 struct Bound {
+    nodes: HashMap<u32, (pw::node::Node, NodeListener)>,
     metadata: HashMap<u32, (Metadata, MetadataListener)>,
     filters: Option<u32>,
 }
@@ -164,6 +176,14 @@ impl Bound {
     fn filters(&self) -> Option<&Metadata> {
         self.metadata.get(&self.filters?).map(|(proxy, _)| proxy)
     }
+}
+
+fn props_of(props: Option<&pw::spa::utils::dict::DictRef>) -> BTreeMap<String, String> {
+    props
+        .into_iter()
+        .flat_map(|props| props.iter())
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        .collect()
 }
 
 fn sink_name(value: &str) -> Option<String> {
@@ -190,7 +210,10 @@ fn on_property(
                 state.disabled.remove(&subject);
             }
         },
-        (Table::Filters, None) => state.disabled.clear(),
+        (Table::Filters, None) if subject == ID_ANY => state.disabled.clear(),
+        (Table::Filters, None) => {
+            state.disabled.remove(&subject);
+        }
         (Table::Default, Some(DEFAULT_SINK)) => state.default_sink = value.and_then(sink_name),
         (Table::Default, None) => state.default_sink = None,
         _ => return,
@@ -207,8 +230,37 @@ fn watch_graph(
     let main_loop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&main_loop, None)?;
     let core = context.connect_rc(None)?;
+    let state = Rc::new(RefCell::new(State {
+        nodes: BTreeMap::new(),
+        disabled: BTreeMap::new(),
+        default_sink: None,
+        graph,
+        synced: false,
+    }));
     let _core_listener = core
         .add_listener_local()
+        // The first round-trip ends once the registry dump has been delivered, and with it the
+        // bindings made from it; the second, once everything they report has been delivered too.
+        .done({
+            let core = core.downgrade();
+            let state = Rc::clone(&state);
+            let round_trips = Cell::new(0);
+            move |id, _| {
+                if id != CORE_ID || state.borrow().synced {
+                    return;
+                }
+                round_trips.set(round_trips.get() + 1);
+                if round_trips.get() < INITIAL_ROUND_TRIPS {
+                    if let Some(Err(error)) = core.upgrade().map(|core| core.sync(0)) {
+                        warn!(%error, "cannot sync with PipeWire; audio.profiles stays empty");
+                    }
+                    return;
+                }
+                let mut state = state.borrow_mut();
+                state.synced = true;
+                state.publish();
+            }
+        })
         .error({
             let main_loop = main_loop.clone();
             move |id, _, res, message| {
@@ -220,12 +272,6 @@ fn watch_graph(
         })
         .register();
     let registry = core.get_registry_rc()?;
-    let state = Rc::new(RefCell::new(State {
-        nodes: BTreeMap::new(),
-        disabled: BTreeMap::new(),
-        default_sink: None,
-        graph,
-    }));
     let bound = Rc::new(RefCell::new(Bound::default()));
     let _commands = commands.attach(main_loop.loop_(), {
         let main_loop = main_loop.clone();
@@ -253,26 +299,53 @@ fn watch_graph(
             let bound = Rc::clone(&bound);
             move |global| match global.type_ {
                 ObjectType::Node => {
-                    let props: BTreeMap<String, String> = global
-                        .props
-                        .iter()
-                        .flat_map(|props| props.iter())
-                        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-                        .collect();
+                    let props = props_of(global.props);
                     let serial = props
                         .get(OBJECT_SERIAL)
                         .and_then(|serial| serial.parse().ok())
                         .unwrap_or_default();
-                    let mut state = state.borrow_mut();
-                    state.nodes.insert(
-                        global.id,
-                        Node {
-                            id: global.id,
-                            serial,
-                            props,
-                        },
-                    );
-                    state.publish();
+                    {
+                        let mut state = state.borrow_mut();
+                        state.nodes.insert(
+                            global.id,
+                            Node {
+                                id: global.id,
+                                serial,
+                                props,
+                            },
+                        );
+                        state.publish();
+                    }
+                    let Some(registry) = registry.upgrade() else {
+                        return;
+                    };
+                    // The registry only lists a node's whitelisted properties, which lack every
+                    // `filter.smart*` one; the full set comes with the node's info.
+                    let node: pw::node::Node = match registry.bind(global) {
+                        Ok(node) => node,
+                        Err(error) => {
+                            warn!(%error, "cannot bind a PipeWire node");
+                            return;
+                        }
+                    };
+                    let listener = node
+                        .add_listener_local()
+                        .info({
+                            let state = Rc::clone(&state);
+                            let id = global.id;
+                            move |info| {
+                                if !info.change_mask().contains(NodeChangeMask::PROPS) {
+                                    return;
+                                }
+                                let mut state = state.borrow_mut();
+                                if let Some(node) = state.nodes.get_mut(&id) {
+                                    node.props = props_of(info.props());
+                                    state.publish();
+                                }
+                            }
+                        })
+                        .register();
+                    bound.borrow_mut().nodes.insert(global.id, (node, listener));
                 }
                 ObjectType::Metadata => {
                     let table = match global.props.and_then(|props| props.get(METADATA_NAME)) {
@@ -313,14 +386,23 @@ fn watch_graph(
             let state = Rc::clone(&state);
             let bound = Rc::clone(&bound);
             move |id| {
-                bound.borrow_mut().metadata.remove(&id);
+                let filters_gone = {
+                    let mut bound = bound.borrow_mut();
+                    bound.nodes.remove(&id);
+                    bound.metadata.remove(&id);
+                    bound.filters.take_if(|filters| *filters == id).is_some()
+                };
                 let mut state = state.borrow_mut();
-                if state.nodes.remove(&id).is_some() {
+                if filters_gone {
+                    state.disabled.clear();
+                }
+                if state.nodes.remove(&id).is_some() || filters_gone {
                     state.publish();
                 }
             }
         })
         .register();
+    core.sync(0)?;
     main_loop.run();
     Ok(())
 }

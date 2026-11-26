@@ -507,14 +507,31 @@ async fn a_refused_call_sends_nothing() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_null_name_sends_the_writes_that_switch_everything_off() {
+    let (connection, mut link) = link(simple(&[(1, "a"), (2, "b"), (3, "c")]));
+    let mut running = Running::start(true, vec![connection]);
+    running.next_published().await;
+
+    running.call(json!({"name": null}));
+
+    let writes = timeout(WAIT, link.writes.recv()).await.unwrap().unwrap();
+    assert_eq!(writes, [(1, true), (2, true), (3, true)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn reconnects_after_the_connection_ends() {
-    let (first, link_one) = link(simple(&[(1, "a")]));
-    let (second, _link_two) = link(simple(&[(1, "a")]));
-    let running = Running::start(true, vec![first, second]);
-    sleep(Duration::from_millis(1)).await;
+    let first_graph = simple(&[(1, "a")]);
+    let second_graph = simple(&[(1, "a"), (2, "b")]);
+    let (first, link_one) = link(first_graph.clone());
+    let (second, _link_two) = link(second_graph.clone());
+    let mut running = Running::start(true, vec![first, second]);
+    assert_eq!(running.next_published().await, shown(&first_graph));
     assert_eq!(running.starts(), 1);
 
     drop(link_one.end);
+    assert_eq!(running.next_published().await, shown(&Graph::default()));
+    assert_eq!(running.starts(), 1);
     sleep(RETRY_FIRST * 2).await;
     assert_eq!(running.starts(), 2);
+    assert_eq!(running.next_published().await, shown(&second_graph));
 }
