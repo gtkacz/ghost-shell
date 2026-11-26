@@ -273,12 +273,34 @@ fn a_switched_off_view_chip_stays_off_when_the_users_bar_lists_it() {
 }
 
 #[test]
-fn the_status_readout_and_the_agents_chip_are_off_in_every_preset_by_default() {
+fn the_status_readout_and_the_agents_chip_and_the_eq_chip_are_off_in_every_preset_by_default() {
     for layout in [BarLayout::A, BarLayout::B, BarLayout::C] {
         let right = resolve_config("", layout).bar.right;
 
         assert_eq!(widgets(&right), ["media", "tray", "view-chip", "bar-clock"]);
     }
+}
+
+#[test]
+fn enabling_the_eq_chip_places_it_after_the_agents_chip() {
+    let right = resolve_config(
+        "[bar.agents]\nenabled = true\n[bar.audio_profiles]\nenabled = true\n",
+        BarLayout::A,
+    )
+    .bar
+    .right;
+
+    assert_eq!(
+        widgets(&right),
+        [
+            "media",
+            "agents",
+            "audio-profiles",
+            "tray",
+            "view-chip",
+            "bar-clock"
+        ]
+    );
 }
 
 #[test]

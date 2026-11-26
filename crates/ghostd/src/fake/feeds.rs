@@ -2,12 +2,13 @@ use std::future::pending;
 use std::time::Duration;
 
 use ghost_proto::{
-    AgentSession, AgentState, AgentsSessions, AgentsUsage, AlertLevel, Batteries, Battery,
-    BatteryKind, Brightness, DiskHealth, DisplayBrightness, DriveHealth, Endpoint, HostSnapshot,
-    LanLink, LauncherEntries, LauncherEntry, LinkState, LinksSnapshot, NightLight, ProviderUsage,
-    RainPeak, RecentFile, RecentFiles, SessionSnapshot, SkySnapshot, SpectrumSnapshot,
-    TailscaleLink, TickerSnapshot, UplinkSnapshot, UsageWindow, VpnLink, WeatherAlert,
-    WeatherAlerts, WeatherHour, WeatherSnapshot, WindowInfo, WindowsSnapshot, topics,
+    AgentSession, AgentState, AgentsSessions, AgentsUsage, AlertLevel, AudioProfile, AudioProfiles,
+    AudioSink, Batteries, Battery, BatteryKind, Brightness, DiskHealth, DisplayBrightness,
+    DriveHealth, Endpoint, HostSnapshot, LanLink, LauncherEntries, LauncherEntry, LinkState,
+    LinksSnapshot, NightLight, ProviderUsage, RainPeak, RecentFile, RecentFiles, SessionSnapshot,
+    SkySnapshot, SpectrumSnapshot, TailscaleLink, TickerSnapshot, UplinkSnapshot, UsageWindow,
+    VpnLink, WeatherAlert, WeatherAlerts, WeatherHour, WeatherSnapshot, WindowInfo,
+    WindowsSnapshot, topics,
 };
 use tokio::time::{MissedTickBehavior, interval, sleep};
 
@@ -40,6 +41,7 @@ pub fn feeds() -> Vec<Feed> {
         super::notifications::feed(),
         agents_usage(),
         agents_sessions(),
+        audio_profiles(),
     ]
 }
 
@@ -351,6 +353,36 @@ fn fake_brightness() -> Brightness {
             temperature: 2500,
             day: false,
         },
+    }
+}
+
+/// A BlackShark sink with its four EQ profiles, FPS on, published once.
+fn audio_profiles() -> Feed {
+    Feed::new(topics::AUDIO_PROFILES, |context| async move {
+        context
+            .publisher
+            .publish(topics::AUDIO_PROFILES, &fake_audio_profiles());
+        pending::<()>().await;
+    })
+}
+
+fn fake_audio_profiles() -> AudioProfiles {
+    let profile = |name: &str, label: &str, enabled: bool| AudioProfile {
+        name: name.to_owned(),
+        label: label.to_owned(),
+        enabled,
+    };
+    AudioProfiles {
+        sink: Some(AudioSink {
+            name: "alsa_output.usb-Razer_Inc_BlackShark_V3_Pro_PS_USB-00.analog-stereo".to_owned(),
+            description: "BlackShark V3 Pro PS USB".to_owned(),
+        }),
+        profiles: vec![
+            profile("blackshark-v3-pro-eq", "Music", false),
+            profile("blackshark-v3-pro-eq-game", "FPS", true),
+            profile("blackshark-v3-pro-eq-voice", "Voice", false),
+            profile("blackshark-v3-pro-eq-youtube", "YouTube", false),
+        ],
     }
 }
 

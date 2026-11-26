@@ -314,6 +314,7 @@ pub struct BarConfig {
     pub clock: Clock,
     pub status: BarStatus,
     pub agents: BarAgents,
+    pub audio_profiles: BarAudioProfiles,
     pub tray: BarTray,
     pub view_chip: BarViewChip,
 }
@@ -380,6 +381,13 @@ pub struct BarStatus {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BarAgents {
+    pub enabled: bool,
+}
+
+/// The EQ profile chip in the bar.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BarAudioProfiles {
     pub enabled: bool,
 }
 

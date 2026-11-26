@@ -11,6 +11,7 @@ use crate::config::is_hex_colour;
 
 const STATUS_WIDGET: &str = "status";
 const AGENTS_WIDGET: &str = "agents";
+const AUDIO_PROFILES_WIDGET: &str = "audio-profiles";
 const VIEW_CHIP_WIDGET: &str = "view-chip";
 const PARTS_SETTING: &str = "parts";
 
@@ -58,6 +59,7 @@ fn is_switched_on(config: &BarConfig, widget: &str) -> bool {
     match widget {
         STATUS_WIDGET => config.status.enabled,
         AGENTS_WIDGET => config.agents.enabled,
+        AUDIO_PROFILES_WIDGET => config.audio_profiles.enabled,
         VIEW_CHIP_WIDGET => config.view_chip.enabled,
         _ => true,
     }
