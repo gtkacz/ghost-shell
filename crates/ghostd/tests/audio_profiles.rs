@@ -1,7 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use ghost_proto::AudioSink;
+use ghost_proto::{AudioSink, ResolvedConfig, calls, topics};
 use ghostd::feeds::audio_profiles::model::{Graph, Node, Refused, profiles, switch_writes};
+use ghostd::feeds::audio_profiles::{Connection, RETRY_FIRST, feed_with};
+use ghostd::server::{Call, FeedContext, Publisher};
+use serde_json::{Value, json};
+use tokio::sync::{broadcast, mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::{sleep, timeout};
+
+const WAIT: Duration = Duration::from_secs(5);
 
 const SINK_A: &str = "alsa_output.a";
 const SINK_B: &str = "alsa_output.b";
@@ -339,4 +351,170 @@ fn an_unparseable_target_matches_nothing() {
         );
         assert!(profiles(&graph).profiles.is_empty(), "{broken:?}");
     }
+}
+/// The test's ends of a fake connection: dropping `end` ends it.
+struct Link {
+    graph: watch::Sender<Graph>,
+    writes: mpsc::UnboundedReceiver<Vec<(u32, bool)>>,
+    end: mpsc::Receiver<()>,
+}
+
+fn link(initial: Graph) -> (Connection, Link) {
+    let (graph_tx, graph) = watch::channel(initial);
+    let (writes_tx, writes) = mpsc::unbounded_channel();
+    let (end_tx, end) = mpsc::channel(1);
+    (
+        Connection::detached(graph, writes_tx, end_tx),
+        Link {
+            graph: graph_tx,
+            writes,
+            end,
+        },
+    )
+}
+
+/// The real feed on the connections the test hands out, one per start, and everything it publishes.
+struct Running {
+    published: mpsc::UnboundedReceiver<Value>,
+    calls: broadcast::Sender<Call>,
+    demand: watch::Sender<BTreeSet<String>>,
+    starts: Arc<AtomicUsize>,
+    _config: watch::Sender<ResolvedConfig>,
+    _task: JoinHandle<()>,
+}
+
+impl Running {
+    fn start(wanted: bool, connections: Vec<Connection>) -> Self {
+        let (published_tx, published) = mpsc::unbounded_channel();
+        let topics = if wanted {
+            BTreeSet::from([topics::AUDIO_PROFILES.to_owned()])
+        } else {
+            BTreeSet::new()
+        };
+        let (demand, demand_rx) = watch::channel(topics);
+        let (config_tx, config) = watch::channel(ResolvedConfig::default());
+        let (calls, calls_rx) = broadcast::channel(64);
+        let context = FeedContext {
+            publisher: Publisher::new(move |topic, data| {
+                assert_eq!(topic, topics::AUDIO_PROFILES);
+                published_tx.send(data).unwrap();
+            }),
+            demand: demand_rx,
+            config,
+            calls: calls_rx,
+            topics: broadcast::channel(1).1,
+        };
+        let starts = Arc::new(AtomicUsize::new(0));
+        let queue = Mutex::new(VecDeque::from(connections));
+        let counted = Arc::clone(&starts);
+        let feed = feed_with(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            queue
+                .lock()
+                .unwrap()
+                .pop_front()
+                .ok_or_else(|| io::Error::other("no more connections"))
+        });
+        Self {
+            published,
+            calls,
+            demand,
+            starts,
+            _config: config_tx,
+            _task: tokio::spawn(feed.run(context)),
+        }
+    }
+
+    async fn next_published(&mut self) -> Value {
+        timeout(WAIT, self.published.recv())
+            .await
+            .expect("nothing was published in time")
+            .expect("the feed stopped")
+    }
+
+    fn call(&self, args: Value) {
+        self.calls
+            .send(Call {
+                method: calls::AUDIO_PROFILE_SET.to_owned(),
+                args,
+            })
+            .unwrap();
+    }
+
+    fn starts(&self) -> usize {
+        self.starts.load(Ordering::SeqCst)
+    }
+}
+
+fn shown(graph: &Graph) -> Value {
+    serde_json::to_value(profiles(graph)).unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn publishes_the_model_while_wanted_and_republishes_on_change() {
+    let a = simple(&[(1, "a")]);
+    let b = simple(&[(1, "a"), (2, "b")]);
+    let (connection, link) = link(a.clone());
+    let mut running = Running::start(true, vec![connection]);
+
+    assert_eq!(running.next_published().await, shown(&a));
+    link.graph.send_replace(b.clone());
+    assert_eq!(running.next_published().await, shown(&b));
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_connect_until_the_topic_is_wanted() {
+    let (connection, _link) = link(simple(&[(1, "a")]));
+    let mut running = Running::start(false, vec![connection]);
+
+    sleep(Duration::from_secs(120)).await;
+    assert_eq!(running.starts(), 0);
+
+    running
+        .demand
+        .send_replace(BTreeSet::from([topics::AUDIO_PROFILES.to_owned()]));
+    running.next_published().await;
+    assert_eq!(running.starts(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_sends_the_writes_switch_writes_returns() {
+    let (connection, mut link) = link(simple(&[(1, "a"), (2, "b"), (3, "c")]));
+    let mut running = Running::start(true, vec![connection]);
+    running.next_published().await;
+
+    running.call(json!({"name": "b"}));
+
+    let writes = timeout(WAIT, link.writes.recv()).await.unwrap().unwrap();
+    assert_eq!(writes, [(1, true), (3, true), (2, false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_call_sends_nothing() {
+    let (connection, mut link) = link(simple(&[(1, "a"), (2, "b"), (3, "c")]));
+    let mut running = Running::start(true, vec![connection]);
+    running.next_published().await;
+
+    running.call(json!({"name": "nope"}));
+    running.call(json!({"name": 5}));
+    running.call(json!({"name": "b"}));
+
+    // The valid call comes last, so it being the first write shows the refused ones sent none.
+    let writes = timeout(WAIT, link.writes.recv()).await.unwrap().unwrap();
+    assert_eq!(writes, [(1, true), (3, true), (2, false)]);
+    sleep(Duration::from_secs(1)).await;
+    assert!(link.writes.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnects_after_the_connection_ends() {
+    let (first, link_one) = link(simple(&[(1, "a")]));
+    let (second, _link_two) = link(simple(&[(1, "a")]));
+    let running = Running::start(true, vec![first, second]);
+    sleep(Duration::from_millis(1)).await;
+    assert_eq!(running.starts(), 1);
+
+    drop(link_one.end);
+    sleep(RETRY_FIRST * 2).await;
+    assert_eq!(running.starts(), 2);
 }

@@ -320,6 +320,7 @@ fn host_feeds(config_path: &Path, signals: watch::Sender<Option<u32>>) -> Vec<Fe
         feeds::weather::feed(Arc::new(Ureq::default())),
         feeds::sky::feed(),
         feeds::spectrum::feed(),
+        feeds::audio_profiles::feed(),
         feeds::links::feed(),
         feeds::health::feed(),
         feeds::batteries::feed(),
