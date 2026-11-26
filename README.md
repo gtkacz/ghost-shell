@@ -161,11 +161,11 @@ enabled = true
 
 The same list can be a dashboard panel. Add `{ widget = "audio-profiles", title = "EQ", settings = { style = "panel" } }` to a view's `tabs`, with or without the chip.
 
-A profile is a WirePlumber smart filter whose `filter.smart.target` matches the default output. Its name is the text in brackets at the end of its `node.description`, so `BlackShark V3 Pro EQ (FPS)` is `FPS`. Choosing one enables it and disables the others through the `filters` metadata, the same switch `pw-metadata -n filters` makes. The curve after a restart is whatever the PipeWire config enables.
+A profile is a WirePlumber smart filter whose `filter.smart.target` matches the default output. Its name is the text in parentheses at the end of its `node.description`, so `BlackShark V3 Pro EQ (FPS)` is `FPS`. Choosing one enables it and disables the others through the `filters` metadata, the same switch `pw-metadata -n filters` makes. The curve after a restart is whatever the PipeWire config enables. The chip hides when the current output has no profiles, and the panel then shows `NO EQ PROFILES`. The active curve is marked `▸ … ACTIVE`, and `EQ ×N` means N curves are stacked.
 
-Profiles must target a stable sink name. A headset whose output name changes with its connection (wired against a 2.4 GHz dongle) needs a WirePlumber rule that gives it one name, or its filters stop matching and the list is empty. For example, in `~/.config/wireplumber/wireplumber.conf.d/`:
+Profiles must target a stable sink name. A headset whose output name changes with its connection (wired against a 2.4 GHz dongle) needs a WirePlumber rule that gives it one name, or its filters stop matching and the list is empty. Renaming a sink's `node.name` makes WirePlumber forget its saved default and volume once. For example, in `~/.config/wireplumber/wireplumber.conf.d/`:
 
-```
+```conf
 monitor.alsa.rules = [
   {
     matches = [ { node.name = "~alsa_output\\.usb-<vendor>_<headset>_.*\\.analog-stereo" } ]
@@ -1327,7 +1327,7 @@ The feeds' CPU cost is below what this resolves. RSS is 1,676 KiB higher, from a
 
 ### The EQ profiles feed
 
-`ghostd` only (`scripts/measure-cpu.sh`), the installed release build on the live desktop, one reading of 60 s per arm, four EQ profiles on the default output, load average 1.2 to 3.0. The daemons had been up for about 1 and 15 minutes.
+`ghostd` only (`scripts/measure-cpu.sh`), the installed release build on the live desktop, one reading of 60 s per arm, load average 1.2 to 3.0. The daemons had been up for about 1 and 15 minutes. The chip-off arm had no profiles to list, since the sink name did not match yet; the chip-on arm had four on the default output.
 
 | Arm | `cpu_pct` | `rss_kib` |
 |---|---|---|
