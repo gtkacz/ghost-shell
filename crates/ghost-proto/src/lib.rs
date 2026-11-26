@@ -43,11 +43,12 @@ pub mod topics {
     pub const AGENTS_SESSIONS: &str = "agents.sessions";
     pub const BRIGHTNESS: &str = "brightness";
     pub const NOTIFICATIONS: &str = "notifications";
+    pub const AUDIO_PROFILES: &str = "audio.profiles";
     /// Published by an alerts provider, so it is well known without being built in.
     pub const WEATHER_ALERTS: &str = "weather.alerts";
 
     // Feed topics count as built in too, so no provider can claim one, even before its feed exists.
-    pub const BUILTIN: [&str; 27] = [
+    pub const BUILTIN: [&str; 28] = [
         CPU,
         MEM,
         SENSORS,
@@ -75,6 +76,7 @@ pub mod topics {
         AGENTS_SESSIONS,
         BRIGHTNESS,
         NOTIFICATIONS,
+        AUDIO_PROFILES,
     ];
 }
 
@@ -124,8 +126,10 @@ pub mod calls {
     pub const NOTIFICATIONS_READ: &str = "notifications.read";
     /// `{"on": <bool>}`
     pub const NOTIFICATIONS_DND: &str = "notifications.dnd";
+    /// `{"name": "<filter.smart.name>"}` or `{"name": null}`
+    pub const AUDIO_PROFILE_SET: &str = "audio.profile_set";
 
-    pub const ALL: [&str; 20] = [
+    pub const ALL: [&str; 21] = [
         WINDOWS_ACTIVATE,
         WINDOWS_MINIMIZE,
         WINDOWS_CLOSE,
@@ -146,5 +150,6 @@ pub mod calls {
         NOTIFICATIONS_CLEAR,
         NOTIFICATIONS_READ,
         NOTIFICATIONS_DND,
+        AUDIO_PROFILE_SET,
     ];
 }

@@ -659,3 +659,25 @@ pub struct NotificationsSnapshot {
     /// Why popups are held back: `""`, `dnd`, `inhibited`, `fullscreen` or `locked`.
     pub suppressed: String,
 }
+
+/// The default audio output and the smart-filter EQ curves that target it. `sink` is `None`
+/// while there is no default output.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AudioProfiles {
+    pub sink: Option<AudioSink>,
+    pub profiles: Vec<AudioProfile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioSink {
+    pub name: String,
+    pub description: String,
+}
+
+/// `name` is the filter's `filter.smart.name`, which `audio.profile_set` takes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioProfile {
+    pub name: String,
+    pub label: String,
+    pub enabled: bool,
+}

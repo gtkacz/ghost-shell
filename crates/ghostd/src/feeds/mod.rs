@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod agents;
+pub mod audio_profiles;
 pub mod batteries;
 pub mod brightness;
 pub mod desktop;
