@@ -45,4 +45,12 @@ Singleton {
     function pinnedTask(tasks, index) {
         return TasksLib.pinnedTask(tasks, index);
     }
+
+    function pinGap(x, pitch, count) {
+        return TasksLib.pinGap(x, pitch, count);
+    }
+
+    function pinDrop(pinnedIds, appId, gap) {
+        return TasksLib.pinDrop(pinnedIds, appId, gap);
+    }
 }

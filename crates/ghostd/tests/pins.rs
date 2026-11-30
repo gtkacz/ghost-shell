@@ -64,6 +64,13 @@ fn remove(app: &str) -> PinChange {
     PinChange::Remove(app.to_owned())
 }
 
+fn shift(app: &str, before: Option<&str>) -> PinChange {
+    PinChange::Move {
+        app: app.to_owned(),
+        before: before.map(str::to_owned),
+    }
+}
+
 #[test]
 fn pin_appends_and_keeps_comments() {
     let sandbox = Sandbox::new();
@@ -134,6 +141,57 @@ fn unpin_removes_only_that_app() {
 }
 
 #[test]
+fn move_places_the_app_before_another_and_keeps_comments() {
+    let sandbox = Sandbox::new();
+    let config = sandbox.file(
+        "config.toml",
+        &COMMENTED.replace("[\"a\"]", "[\"a\", \"b\", \"c\"]"),
+    );
+
+    assert!(set_pinned(&config, shift("c", Some("a"))).unwrap());
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        COMMENTED.replace("[\"a\"]", "[\"c\", \"a\", \"b\"]")
+    );
+
+    assert!(set_pinned(&config, shift("c", None)).unwrap());
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        COMMENTED.replace("[\"a\"]", "[\"a\", \"b\", \"c\"]")
+    );
+}
+
+#[test]
+fn move_that_changes_nothing_leaves_the_file_alone() {
+    let sandbox = Sandbox::new();
+    let original = "[bar]\npinned = [\"a\", \"b\"]\n";
+    let config = sandbox.file("config.toml", original);
+
+    assert!(!set_pinned(&config, shift("a", Some("b"))).unwrap());
+    assert!(!set_pinned(&config, shift("b", None)).unwrap());
+    assert!(!set_pinned(&config, shift("a", Some("a"))).unwrap());
+    assert!(!set_pinned(&config, shift("unpinned", Some("a"))).unwrap());
+    assert_eq!(fs::read_to_string(&config).unwrap(), original);
+}
+
+#[test]
+fn move_before_an_unknown_app_goes_to_the_end() {
+    let sandbox = Sandbox::new();
+    let config = sandbox.file("config.toml", "[bar]\npinned = [\"a\", \"b\"]\n");
+
+    assert!(set_pinned(&config, shift("a", Some("gone"))).unwrap());
+
+    let parsed: toml::Table = toml::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+    let pinned: Vec<_> = parsed["bar"]["pinned"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|value| value.as_str())
+        .collect();
+    assert_eq!(pinned, ["b", "a"]);
+}
+
+#[test]
 fn unparsable_file_is_never_written() {
     let sandbox = Sandbox::new();
     for broken in ["[bar\npinned = ", "bar = 3\n", "[bar]\npinned = \"x\"\n"] {
@@ -156,6 +214,14 @@ fn invalid_app_id_is_refused() {
         ));
         assert!(matches!(
             set_pinned(&config, remove(bad)),
+            Err(EditError::InvalidAppId(_))
+        ));
+        assert!(matches!(
+            set_pinned(&config, shift(bad, None)),
+            Err(EditError::InvalidAppId(_))
+        ));
+        assert!(matches!(
+            set_pinned(&config, shift("steam", Some(bad))),
             Err(EditError::InvalidAppId(_))
         ));
     }
@@ -325,8 +391,12 @@ async fn feed_imports_at_start_then_serves_pin_calls() {
     call(calls::BAR_PIN, json!({ "app": "../bad" }));
     call(calls::BAR_PIN, json!({}));
     call(calls::BAR_PIN, json!({ "app": "kate" }));
+    call(
+        calls::BAR_MOVE,
+        json!({ "app": "kate", "before": "org.kde.dolphin" }),
+    );
     timeout(Duration::from_secs(5), async {
-        while !fs::read_to_string(&config).is_ok_and(|text| text.contains("kate")) {
+        while !fs::read_to_string(&config).is_ok_and(|text| text.contains("[\"kate\"")) {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -340,7 +410,7 @@ async fn feed_imports_at_start_then_serves_pin_calls() {
         .iter()
         .filter_map(|value| value.as_str())
         .collect();
-    assert_eq!(pinned, ["org.kde.dolphin", "firefox", "kate"]);
+    assert_eq!(pinned, ["kate", "org.kde.dolphin", "firefox"]);
     task.abort();
 }
 

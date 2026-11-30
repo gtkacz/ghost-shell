@@ -192,6 +192,70 @@ ShellRoot {
             console.info("tasks: PASS stable app order");
         }
 
+        // The real widget takes its pins from ghostd's config, which this smoke has no way to send, so the icons get a
+        // stand-in host with three pins.
+        Item {
+            y: 260
+            width: 500
+            height: 32
+
+            TasksWidget.IconTasks {
+                id: pinIcons
+
+                height: parent.height
+                host: QtObject {
+                    id: pinHost
+
+                    readonly property var tasks: ["pin-a", "pin-b", "pin-c"].map(id => ({ appId: id, pinned: true, windows: [], focused: false }))
+                    readonly property var appIds: pinHost.tasks.map(task => task.appId)
+                    readonly property var byApp: pinHost.tasks.reduce((byId, task) => { byId[task.appId] = task; return byId; }, {})
+                    readonly property var launcherEntries: null
+                    property var moved: null
+                    property string performed: ""
+
+                    signal listRequested(string appId)
+
+                    function entryOf(appId) { return null; }
+                    function iconOf(task) { return "application-x-executable"; }
+                    function nameOf(task) { return task.appId; }
+                    function launch(task) { pinHost.performed = "launch"; }
+                    function perform(task, action) { pinHost.performed = action.kind; }
+                    function movePin(drop) { pinHost.moved = drop; }
+                }
+            }
+        }
+
+        function checkPinDrag() {
+            const host = pinIcons.host;
+            const slot = findObject(pinIcons, object => object.closeLists !== undefined && object.task?.appId === "pin-a");
+            check(slot !== null, "the first pin's cell is missing");
+            const area = findObject(slot, object => object.acceptedButtons !== undefined);
+            const x = area.width / 2;
+            const y = area.height / 2;
+            // In front of the third pin is one and a half cells right of the first cell's middle.
+            const dropX = x + pinIcons.pitch * 1.5;
+            input.mousePress(area, x, y);
+            for (let step = 1; step <= 10; step++) {
+                input.mouseMove(area, x + (dropX - x) * step / 10, y, -1, Qt.LeftButton);
+            }
+            const marker = findObject(pinIcons, object => object.color !== undefined && object.visible && object.width === Theme.d(pinIcons.dropMarkWidthPx));
+            check(marker !== null, "no insertion mark while dragging");
+            input.mouseRelease(area, dropX, y);
+            check(JSON.stringify(host.moved) === JSON.stringify({ app: "pin-a", before: "pin-c" }), "the drop asked for the wrong move: " + JSON.stringify(host.moved));
+            check(host.performed === "", "the release that ended a drag also clicked: " + host.performed);
+            check(pinIcons.draggedApp === "" && !marker.visible, "the release left the drag running");
+            host.moved = null;
+            // A drag that ends back over its own cell moves nothing, and must not count as a click either.
+            const nudgeX = x + Qt.styleHints.startDragDistance + 2;
+            input.mousePress(area, x, y);
+            input.mouseMove(area, nudgeX, y, -1, Qt.LeftButton);
+            input.mouseRelease(area, nudgeX, y);
+            check(host.moved === null && host.performed === "", "a drag within its own cell acted: " + host.performed);
+            input.mouseClick(area, x, y);
+            check(host.moved === null && host.performed === "launch", "a plain click on a pin stopped launching it");
+            console.info("tasks: PASS pin drag");
+        }
+
         FileView {
             id: desktopFile
 
@@ -256,6 +320,7 @@ ShellRoot {
                     input.wait(30);
                     window.check(window.textItems(titles).some(item => item.text.includes("NOT RUNNING")), "the empty app state disappeared");
                     console.info("tasks: PASS animated title click");
+                    window.checkPinDrag();
                     Qt.exit(0);
                 } catch (error) {
                     console.error("tasks: FAIL " + error);

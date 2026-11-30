@@ -156,6 +156,10 @@ Item {
         });
     }
 
+    function movePin(drop) {
+        Data.call("bar.move", drop);
+    }
+
     Loader {
         id: view
 

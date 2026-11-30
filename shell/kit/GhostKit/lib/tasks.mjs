@@ -92,6 +92,20 @@ export function pinnedTask(tasks, index) {
   return task?.pinned ? task : null;
 }
 
+// The gap between pinned cells (0 is before the first) nearest a pointer `x` px from the first cell's left edge.
+export function pinGap(x, pitch, count) {
+  return Math.max(0, Math.min(count, Math.round(x / pitch)));
+}
+
+// The `bar.move` arguments that put a dragged pin into `gap`, or null when the gap is on either side of it already.
+export function pinDrop(pinnedIds, appId, gap) {
+  const from = pinnedIds.indexOf(appId);
+  if (from < 0 || gap === from || gap === from + 1) {
+    return null;
+  }
+  return { app: appId, before: pinnedIds[gap] ?? null };
+}
+
 const TAB_PX = 128;
 const MORE_PX = 32;
 

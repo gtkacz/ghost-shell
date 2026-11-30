@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use toml_edit::{Array, DocumentMut, Item, Table, value};
+use toml_edit::{Array, Decor, DocumentMut, Item, Table, value};
 
 use super::load::config_dir;
 
@@ -73,6 +73,11 @@ pub enum EditError {
 pub enum PinChange {
     Add(String),
     Remove(String),
+    /// Puts a pinned `app` in front of `before`, or last when `before` is `None` or not pinned.
+    Move {
+        app: String,
+        before: Option<String>,
+    },
 }
 
 /// Ids come from calls any client can make, and end up in a file that is also read back by hand.
@@ -87,9 +92,20 @@ pub fn is_app_id(id: &str) -> bool {
 /// A missing file counts as empty. A file that is not valid TOML, or whose `bar.pinned` is not an
 /// array, is left as it is.
 pub fn set_pinned(path: &Path, change: PinChange) -> Result<bool, EditError> {
-    let (PinChange::Add(app) | PinChange::Remove(app)) = &change;
-    if !is_app_id(app) {
-        return Err(EditError::InvalidAppId(app.clone()));
+    let (PinChange::Add(app) | PinChange::Remove(app) | PinChange::Move { app, .. }) = &change;
+    let before = match &change {
+        PinChange::Move {
+            before: Some(before),
+            ..
+        } => Some(before),
+        _ => None,
+    };
+    if let Some(invalid) = [Some(app), before]
+        .into_iter()
+        .flatten()
+        .find(|id| !is_app_id(id))
+    {
+        return Err(EditError::InvalidAppId(invalid.clone()));
     }
     let mut document = read_document(path)?;
     let changed = match change {
@@ -107,6 +123,10 @@ pub fn set_pinned(path: &Path, change: PinChange) -> Result<bool, EditError> {
                 pinned.retain(|entry| entry.as_str() != Some(&app));
                 pinned.len() != before
             }
+            None => false,
+        },
+        PinChange::Move { app, before } => match existing_pinned(&mut document)? {
+            Some(pinned) => move_pin(pinned, &app, before.as_deref()),
             None => false,
         },
     };
@@ -164,6 +184,35 @@ fn read_document(path: &Path) -> Result<DocumentMut, EditError> {
 
 fn unusable(what: &str) -> EditError {
     EditError::Unparsable(format!("{what} is not what a config file holds there"))
+}
+
+/// Returns whether the order changed; an app that is not pinned stays unpinned.
+fn move_pin(pinned: &mut Array, app: &str, before: Option<&str>) -> bool {
+    let ids = |pinned: &Array| -> Vec<Option<String>> {
+        pinned
+            .iter()
+            .map(|entry| entry.as_str().map(str::to_owned))
+            .collect()
+    };
+    if before == Some(app) || !pinned.iter().any(|entry| entry.as_str() == Some(app)) {
+        return false;
+    }
+    let original = ids(pinned);
+    // Spacing belongs to the slot, not the id, so the user's layout of the array survives the move.
+    let decors: Vec<Decor> = pinned.iter().map(|entry| entry.decor().clone()).collect();
+    pinned.retain(|entry| entry.as_str() != Some(app));
+    let at = before
+        .and_then(|before| {
+            pinned
+                .iter()
+                .position(|entry| entry.as_str() == Some(before))
+        })
+        .unwrap_or(pinned.len());
+    pinned.insert(at, app);
+    for (entry, decor) in pinned.iter_mut().zip(decors) {
+        *entry.decor_mut() = decor;
+    }
+    ids(pinned) != original
 }
 
 /// `bar.pinned`, or `None` when the document has no such key.

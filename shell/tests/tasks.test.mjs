@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTasks, clickAction, marks, badge, matchOrder, pinnedTask, tabsFor, tabClick, pad2 } from '../kit/GhostKit/lib/tasks.mjs';
+import { buildTasks, clickAction, marks, badge, matchOrder, pinnedTask, pinGap, pinDrop, tabsFor, tabClick, pad2 } from '../kit/GhostKit/lib/tasks.mjs';
 
 const win = (id, appId, extra = {}) => ({ id, app_id: appId, resource_class: appId, caption: id, active: false, minimized: false, ...extra });
 const byAppId = (window) => window.app_id;
@@ -187,4 +187,22 @@ test('stable app positions do not change the MRU order inside an app', () => {
   assert.deepEqual(tasks.map(task => task.appId), ['a', 'b']);
   assert.deepEqual(tasks[0].windows.map(window => window.id), ['3', '1']);
   assert.equal(tasks[0].focused, true);
+});
+
+test('a drag picks the gap between pinned cells nearest the pointer, clamped to the pins', () => {
+  assert.deepEqual([-40, 0, 13, 15, 29, 70, 500].map(x => pinGap(x, 29, 3)), [0, 0, 0, 1, 1, 2, 3]);
+});
+
+test('a drop names the pin it lands in front of, or null for after the last', () => {
+  const pins = ['a', 'b', 'c'];
+  assert.deepEqual(pinDrop(pins, 'c', 0), { app: 'c', before: 'a' });
+  assert.deepEqual(pinDrop(pins, 'a', 3), { app: 'a', before: null });
+  assert.deepEqual(pinDrop(pins, 'a', 2), { app: 'a', before: 'c' });
+});
+
+test('a drop beside its own cell, or of an app that is not pinned, moves nothing', () => {
+  const pins = ['a', 'b', 'c'];
+  assert.equal(pinDrop(pins, 'b', 1), null);
+  assert.equal(pinDrop(pins, 'b', 2), null);
+  assert.equal(pinDrop(pins, 'x', 0), null);
 });

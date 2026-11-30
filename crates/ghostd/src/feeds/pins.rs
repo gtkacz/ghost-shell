@@ -1,5 +1,6 @@
 //! Keeps `bar.pinned` in the user's config file: imports the Plasma panel's launchers once at
-//! start, then pins and unpins on request. The config watcher reloads the file like any save.
+//! start, then pins, unpins and reorders on request. The config watcher reloads the file like any
+//! save.
 
 use std::future::pending;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use crate::server::{Call, Feed};
 const APPLETSRC_FILE: &str = "plasma-org.kde.plasma.desktop-appletsrc";
 const MIMEAPPS_FILE: &str = "mimeapps.list";
 const APP_ARG: &str = "app";
+const BEFORE_ARG: &str = "before";
 
 /// `plasma_dir` holds the Plasma panel's `…-appletsrc` and `mimeapps.list`.
 pub fn feed(config_path: PathBuf, plasma_dir: PathBuf) -> Feed {
@@ -54,7 +56,15 @@ fn handle(config_path: &std::path::Path, call: Call) {
     let change = match (call.method.as_str(), app) {
         (calls::BAR_PIN, Some(app)) => PinChange::Add(app),
         (calls::BAR_UNPIN, Some(app)) => PinChange::Remove(app),
-        (calls::BAR_PIN | calls::BAR_UNPIN, None) => {
+        (calls::BAR_MOVE, Some(app)) => PinChange::Move {
+            app,
+            before: call
+                .args
+                .get(BEFORE_ARG)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned),
+        },
+        (calls::BAR_PIN | calls::BAR_UNPIN | calls::BAR_MOVE, None) => {
             warn!(method = call.method, "refused a pin change without an app");
             return;
         }

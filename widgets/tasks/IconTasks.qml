@@ -30,6 +30,8 @@ Item {
     readonly property real separatorMarginPx: 6
     readonly property real hoverFillAlpha: 0.08
     readonly property real notRunningOpacity: 0.4
+    readonly property real draggedOpacity: 0.4
+    readonly property real dropMarkWidthPx: 2
     readonly property int hoverOpenMs: 300
     readonly property int hoverCloseMs: 200
 
@@ -46,6 +48,12 @@ Item {
         const index = tasks.findIndex(task => !task.pinned);
         return index > 0 ? tasks[index].appId : "";
     }
+    // Pins come first in the row, so a pin's place among these is also its cell's place in the row.
+    readonly property var pinnedIds: host.tasks.filter(task => task.pinned).map(task => task.appId)
+    readonly property real pitch: tileWidth + row.spacing
+    property string draggedApp: ""
+    property int dropGap: -1
+    readonly property var drop: draggedApp === "" ? null : Tasks.pinDrop(pinnedIds, draggedApp, dropGap)
 
     implicitWidth: row.implicitWidth
 
@@ -77,7 +85,8 @@ Item {
                 readonly property var markInfo: Tasks.marks(task)
                 readonly property color markColor: badge.urgent ? Theme.warn : Theme.signal
                 readonly property color focusedMarkColor: badge.urgent ? Theme.warn : Theme.hi
-                readonly property bool listOpen: (shown || clickOpen) && !menuOpen
+                readonly property bool dragged: root.draggedApp === task.appId
+                readonly property bool listOpen: (shown || clickOpen) && !menuOpen && root.draggedApp === ""
                 readonly property bool wantsList: area.containsMouse || listHovered
                 // The hover list settles after a delay either way, so a pointer passing over the bar opens nothing.
                 property bool shown: false
@@ -217,7 +226,7 @@ Item {
                         name: root.host.iconOf(slot.task)
                         focused: slot.task.focused
                         size: Theme.d(root.inDock ? root.dockIconPx : root.iconPx)
-                        opacity: slot.running ? 1 : root.notRunningOpacity
+                        opacity: (slot.running ? 1 : root.notRunningOpacity) * (slot.dragged ? root.draggedOpacity : 1)
                     }
 
                     Rectangle {
@@ -276,11 +285,53 @@ Item {
                     MouseArea {
                         id: area
 
+                        property real pressX: 0
+                        // A drag released over its own cell still emits clicked.
+                        property bool dropped: false
+
+                        function endDrag() {
+                            root.draggedApp = "";
+                            root.dropGap = -1;
+                        }
+
                         anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: mouse => slot.press(mouse.button)
+                        onPressed: mouse => {
+                            pressX = mouse.x;
+                            dropped = false;
+                        }
+                        onPositionChanged: mouse => {
+                            if (!slot.task.pinned || !(mouse.buttons & Qt.LeftButton)) {
+                                return;
+                            }
+                            if (!slot.dragged && Math.abs(mouse.x - pressX) < Qt.styleHints.startDragDistance) {
+                                return;
+                            }
+                            root.dropGap = Tasks.pinGap(mapToItem(row, mouse.x, mouse.y).x, root.pitch, root.pinnedIds.length);
+                            if (!slot.dragged) {
+                                slot.closeLists();
+                                root.draggedApp = slot.task.appId;
+                            }
+                        }
+                        onReleased: {
+                            if (!slot.dragged) {
+                                return;
+                            }
+                            dropped = true;
+                            const drop = root.drop;
+                            endDrag();
+                            if (drop !== null) {
+                                root.host.movePin(drop);
+                            }
+                        }
+                        onCanceled: endDrag()
+                        onClicked: mouse => {
+                            if (!dropped) {
+                                slot.press(mouse.button);
+                            }
+                        }
                     }
 
                     BarPopup {
@@ -318,5 +369,14 @@ Item {
                 }
             }
         }
+    }
+
+    Rectangle {
+        visible: root.drop !== null
+        x: Math.max(0, root.dropGap * root.pitch - (row.spacing + width) / 2)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.d(root.dropMarkWidthPx)
+        height: root.tileHeight
+        color: Theme.signal
     }
 }

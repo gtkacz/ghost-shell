@@ -116,6 +116,8 @@ pub mod calls {
     /// `{"app": "<desktop id>"}`
     pub const BAR_PIN: &str = "bar.pin";
     pub const BAR_UNPIN: &str = "bar.unpin";
+    /// `{"app": "<desktop id>", "before": "<desktop id>" | null}`, where null means after the last pin
+    pub const BAR_MOVE: &str = "bar.move";
     /// `{"id": <id>, "key": "<action key>"}`
     pub const NOTIFICATIONS_INVOKE: &str = "notifications.invoke";
     /// `{"id": <id>}`
@@ -129,7 +131,7 @@ pub mod calls {
     /// `{"name": "<filter.smart.name>"}` or `{"name": null}`
     pub const AUDIO_PROFILE_SET: &str = "audio.profile_set";
 
-    pub const ALL: [&str; 21] = [
+    pub const ALL: [&str; 22] = [
         WINDOWS_ACTIVATE,
         WINDOWS_MINIMIZE,
         WINDOWS_CLOSE,
@@ -145,6 +147,7 @@ pub mod calls {
         NIGHTLIGHT_TEMPERATURE,
         BAR_PIN,
         BAR_UNPIN,
+        BAR_MOVE,
         NOTIFICATIONS_INVOKE,
         NOTIFICATIONS_DISMISS,
         NOTIFICATIONS_CLEAR,
