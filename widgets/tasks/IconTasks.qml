@@ -230,6 +230,8 @@ Item {
                     }
 
                     Rectangle {
+                        // The window marks are declared later and sit on the icon's top edge when the bar is at the bottom.
+                        z: 1
                         visible: slot.badge.count !== null
                         anchors {
                             right: icon.right
