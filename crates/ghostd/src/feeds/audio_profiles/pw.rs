@@ -32,6 +32,8 @@ const DEFAULT_SINK: &str = "default.audio.sink";
 const CORE_ID: u32 = 0;
 /// A metadata property event for this subject, with no key, clears the property of every subject.
 const ID_ANY: u32 = u32::MAX;
+/// The subject WirePlumber keeps the `default` metadata's `default.*` keys under.
+const DEFAULT_SUBJECT: u32 = 0;
 /// Syncs before the graph is published: one after the registry dump, one after its bindings.
 const INITIAL_ROUND_TRIPS: u32 = 2;
 /// How long stopping waits for the thread. A PipeWire call stuck past it must not hang the
@@ -214,8 +216,14 @@ fn on_property(
         (Table::Filters, None) => {
             state.disabled.remove(&subject);
         }
-        (Table::Default, Some(DEFAULT_SINK)) => state.default_sink = value.and_then(sink_name),
-        (Table::Default, None) => state.default_sink = None,
+        (Table::Default, Some(DEFAULT_SINK)) if subject == DEFAULT_SUBJECT => {
+            state.default_sink = value.and_then(sink_name);
+        }
+        // PipeWire clears a removed node's keys (a stream's `target.node`) with a key-less event
+        // under that node's id, which must not touch the default sink.
+        (Table::Default, None) if subject == DEFAULT_SUBJECT || subject == ID_ANY => {
+            state.default_sink = None;
+        }
         _ => return,
     }
     state.publish();
@@ -265,7 +273,9 @@ fn watch_graph(
             let main_loop = main_loop.clone();
             move |id, _, res, message| {
                 warn!(id, res, message, "PipeWire reported an error");
-                if id == CORE_ID {
+                // Binding a node that is gone by the time the server sees it (a short notification
+                // sound) fails on the core with ENOENT too; only a lost connection ends the loop.
+                if id == CORE_ID && res == -nix::libc::EPIPE {
                     main_loop.quit();
                 }
             }
@@ -405,4 +415,54 @@ fn watch_graph(
     core.sync(0)?;
     main_loop.run();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SINK: &str = r#"{"name":"alsa_output.headset"}"#;
+
+    fn synced_state() -> RefCell<State> {
+        let (graph, _) = watch::channel(Graph::default());
+        RefCell::new(State {
+            nodes: BTreeMap::new(),
+            disabled: BTreeMap::new(),
+            default_sink: None,
+            graph,
+            synced: true,
+        })
+    }
+
+    #[test]
+    fn a_removed_stream_keeps_the_default_sink() {
+        let state = synced_state();
+        on_property(
+            &state,
+            Table::Default,
+            DEFAULT_SUBJECT,
+            Some(DEFAULT_SINK),
+            Some(SINK),
+        );
+        on_property(&state, Table::Default, 165, Some("target.node"), Some("-1"));
+        on_property(&state, Table::Default, 165, None, None);
+        assert_eq!(
+            state.borrow().default_sink.as_deref(),
+            Some("alsa_output.headset")
+        );
+    }
+
+    #[test]
+    fn clearing_every_subject_drops_the_default_sink() {
+        let state = synced_state();
+        on_property(
+            &state,
+            Table::Default,
+            DEFAULT_SUBJECT,
+            Some(DEFAULT_SINK),
+            Some(SINK),
+        );
+        on_property(&state, Table::Default, ID_ANY, None, None);
+        assert_eq!(state.borrow().default_sink, None);
+    }
 }
